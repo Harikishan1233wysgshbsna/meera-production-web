@@ -3018,7 +3018,7 @@ async function meeraRecoveryExportReport(){
 // Clears only the currently logged-in owner's browser records, NOT LIVE sheets.
 // The operator must first export and preserve a separate backup.
 // UI deterrent only: real administrator authorization requires a private backend.
-const MEERA_CLEAR_PIN_DIGEST="d374f926cb39c55126b94dd8509399c430bfb10ea1bdf574bc44f4f758dc6836";
+const MEERA_CLEAR_PIN_DIGEST="bf10e453fdd82d483649fdb40cae4aee36ee111f500c89297e3203124d66422d";
 let meeraClearPinFailures=0;
 async function meeraClearPinCheck(){
  if(meeraClearPinFailures>=5)throw Error("Too many incorrect PIN attempts. Reload and contact admin.");
