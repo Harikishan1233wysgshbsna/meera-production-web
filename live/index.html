@@ -1408,10 +1408,10 @@ function jsonp(url,timeoutMs=API_GET_TIMEOUT_MS,lateHandler=null,queueOwner=null
     (document.head||document.body||document.documentElement).appendChild(script);
   });
 }
-async function apiGet(action,params={},queueOwner=null){
+async function apiGet(action,params={},queueOwner=null,timeoutMs=API_GET_TIMEOUT_MS){
   // Apps Script redirects cross-origin fetches; JSONP goes straight to the
   // deployed endpoint and avoids waiting for a CORS failure before retrying.
-  try{return await jsonp(buildUrl(action,params),API_GET_TIMEOUT_MS,null,queueOwner);}catch(error){throw new Error(action+": "+String(error.message||error));}
+  try{return await jsonp(buildUrl(action,params),timeoutMs,null,queueOwner);}catch(error){throw new Error(action+": "+String(error.message||error));}
 }
 async function apiPost(payload,queueOwner=null) {
   if (!API) throw new Error("LIVE API URL not configured. Tap LIVE API settings.");
@@ -1451,7 +1451,17 @@ async function login(event){
     const timeSlot=Math.floor(Date.now()/30000);
     // One-request login removes the extra challenge round trip. The proof is
     // valid only for a short time and the password itself is never sent.
-    let result=await apiGet("fastLogin",{username,proof:await sha256(verifier+":"+timeSlot),timeSlot});
+    let result=null;
+    const fastProof=await sha256(verifier+":"+timeSlot);
+    try {
+      // Bound only the optional fast path. The ordinary challenge and all
+      // production/queue API calls retain their existing timeouts.
+      result=await apiGet("fastLogin",{username,proof:fastProof,timeSlot},null,20000);
+    } catch (fastError) {
+      // A transport failure does not establish invalid credentials.
+      // Try the existing server-issued challenge once; never bypass auth.
+      showStatus("loginStatus","Fast login delayed. Trying secure login…","info");
+    }
     // The 30-second fast proof can fail when a PC clock is out of sync.
     // Retry via server-issued challenge once; this never skips credential checks.
     if(!result||!result.ok||!result.token){
@@ -1462,7 +1472,7 @@ async function login(event){
       result=await apiGet("login",{username,challengeId:challenge.challengeId,proof:await sha256(verifier+challenge.nonce)});
     }
     if(!result||!result.ok||!result.token)throw new Error(result&&result.error?result.error:"Invalid username or password.");
-    await enterApp(result.token,result.user,true);$("loginPassword").value="";
+    hideStatus("loginStatus");await enterApp(result.token,result.user,true);$("loginPassword").value="";
   }catch(error){showStatus("loginStatus",error.message||"Login failed.","err")}
   finally{button.disabled=false;button.textContent="🔐 Login"}
 }
