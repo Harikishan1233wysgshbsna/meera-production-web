@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>MEERA PRODUCTION — V103.3 BULK RECOVERY</title>
 <meta name="theme-color" content="#0b5cff">
-<meta name="meera-build" content="V103.3-XY-20270101-DASHFAST">
+<meta name="meera-build" content="V103.3-XY-20270101-ROWPROOF">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Meera Production">
@@ -317,11 +317,11 @@ td{font-size:13px}
   var p=document.querySelector(".header-left p");
   if(p){var h=new Date().getHours(),g=h<12?"Good morning":h<17?"Good afternoon":"Good evening";
    p.textContent=g+" 👋 • "+new Date().toLocaleDateString(undefined,{weekday:"short",day:"numeric",month:"short"})}
-  var t=document.createElement("div");t.id="saveToast";t.textContent="✓ Saved successfully";document.body.appendChild(t);
+  var t=document.createElement("div");t.id="saveToast";t.textContent="";document.body.appendChild(t);
   var fs=document.getElementById("formStatus"),last="";
   if(fs)new MutationObserver(function(){
    var txt=fs.textContent.trim();
-   if(fs.classList.contains("ok")&&txt&&txt!==last){last=txt;t.textContent="✓ "+(txt.length>60?"Saved successfully":txt);t.classList.add("on");
+   if(fs.classList.contains("ok")&&txt&&txt!==last){last=txt;t.textContent="✓ "+(txt.length>140?txt.slice(0,137)+"…":txt);t.classList.add("on");
     try{navigator.vibrate&&navigator.vibrate(40)}catch(e){}
     setTimeout(function(){t.classList.remove("on");last=""},2200)}
   }).observe(fs,{attributes:true,childList:true,characterData:true,subtree:true});
@@ -2426,7 +2426,7 @@ async function v9RefreshUi(){
     "Admin-review entries will be durably saved to the Sheet in FIFO order; full local payload is retained.":
     waiting.length?"Pending entries sync first; automatic reports refresh afterward. Full entries remain safe on this browser. Keep this tab open.":
     "No unverified entries in this browser. The server is the authority for saved entries.";
-  if(v9PolicyDirect)status.textContent="Direct Production save: no receipt/history checks. Uncertain sends stay visible for admin; other entries continue.";
+  if(v9PolicyDirect)status.textContent="Direct Production save: original RM row and Request ID must match. Unverified sends stay visible; other entries continue.";
   const now=Date.now();
   v9ScheduleArchiveRefresh(rows,now);
   // The local audit is permanent; only filter what is DISPLAYED here.
@@ -2539,6 +2539,7 @@ async function v9ApplyStatus(row,status){
  if(status==="CONFIRMED"||status==="REVIEW_SAVED"){
   const proof=row.serverProof;
   if(!proof||proof.requestId!==row.requestId||proof.owner!==row.owner||proof.status!==status||!proof.source)throw Error("Verified server receipt required; local payload retained.");
+  if(proof.source!=="PRODUCTION_DATA"){await v9Change(row.requestId,{state:"DIRECT_UNCERTAIN",nextCheckAt:0,lastError:"Cloud review receipt only; no production row proof. Retained for admin, no automatic resend.",serverReceipt:proof});return true;}
   await v9Change(row.requestId,{state:status==="REVIEW_SAVED"?"SAVED_REVIEW":"SAVED",verifiedAt:new Date().toISOString(),nextCheckAt:0,lastError:status==="REVIEW_SAVED"?(proof.source+" row "+proof.row+": "+(proof.reason||"Admin correction required")):"",serverReceipt:proof});
   reliableLastConfirmed={box:row.box,unit:row.payload.unit,machine:row.payload.machine};return true;
  }
@@ -2661,10 +2662,11 @@ async function v9ProcessDirect(row){
 async function v9AcceptDirectResponse(attempt,result,owner,token,late,epoch=v9ClearEpoch){
  if(epoch!==v9ClearEpoch||v9ClearingOwner===owner)return false;
  if(owner!==v9Owner()||token!==sessionToken||!sessionVerified)return false;
- if(!result||result.ok!==true||result.mode!=="RC5_DIRECT_APPEND_V1"||result.status!=="SAVED"||result.requestId!==attempt.requestId||result.owner!==owner||result.source!=="PRODUCTION_DATA")throw Error(result?.error||"Save response unavailable. Admin must check Production before resend.");
+ if(!result||result.ok!==true||result.mode!=="RC5_DIRECT_APPEND_V1"||result.status!=="SAVED"||result.verified!==true||!Number.isInteger(result.productionRow)||result.productionRow<2||result.requestId!==attempt.requestId||result.owner!==owner||result.source!=="PRODUCTION_DATA"||result.sheetName!=="PRODUCTION DATA"||String(result.box||"").trim().toUpperCase()!==String(attempt.box||"").trim().toUpperCase()||String(result.machine)!==String(attempt.payload.machine)||String(result.date)!==String(attempt.payload.date))throw Error(result?.error||"Original RM row proof missing or mismatch. Local entry retained; do not resend blindly.");
  const current=await v9Get(attempt.requestId);
  if(epoch!==v9ClearEpoch||v9ClearingOwner===owner||!current||current.owner!==owner||current.directAttemptId!==attempt.directAttemptId||!["SENDING","DIRECT_UNCERTAIN"].includes(current.state)||owner!==v9Owner()||token!==sessionToken||!sessionVerified)return false;
- await v9Change(attempt.requestId,{state:"SAVED",verifiedAt:new Date().toISOString(),nextCheckAt:0,directResponseUntil:0,lastError:late?"Saved in PRODUCTION DATA; delayed server response received.":"Saved directly in PRODUCTION DATA; administrator checks records.",serverReceipt:result},epoch);
+ await v9Change(attempt.requestId,{state:"SAVED",verifiedAt:new Date().toISOString(),nextCheckAt:0,directResponseUntil:0,lastError:"Verified original RM PRODUCTION DATA row "+result.productionRow+"; same Request ID and details matched.",serverReceipt:result},epoch);
+ showStatus("formStatus","RM VERIFIED: "+attempt.box+" • Row "+result.productionRow,"ok");
  if(late){await v9RefreshUi();v9Schedule(0);}return true;
 }
 async function v9DirectManualRetry(id){
@@ -2809,7 +2811,7 @@ async function saveEntry(event){
     void v9StartImmediateHandoff(stored); // schedule FIFO worker, never bypass earlier entries
     v9KnownBoxes.add(finalBox);
     v9PrepareNextForm(finalBox);
-    showStatus("formStatus","✓ SAVED ON PHONE: "+finalBox+(sessionVerified?". Queued for cloud upload; server confirmation pending.":". Offline copy सुरक्षित है; cloud upload के लिए online login verify होना बाकी है।"),"info");
+    showStatus("formStatus","QUEUED ON PHONE: "+finalBox+(sessionVerified?". Queued for cloud upload; server confirmation pending.":". Offline copy सुरक्षित है; cloud upload के लिए online login verify होना बाकी है।"),"info");
     await v9RefreshUi();
     v9Schedule(50);
     // Optional admin inbox report is never on the critical path of local Save.
@@ -2817,7 +2819,7 @@ async function saveEntry(event){
     if(window.meeraMonitorQueueReport)window.meeraMonitorQueueReport(entry);
   } catch(error) {
     showStatus("formStatus",localCommitted?
-      "SAVED ON PHONE: "+finalBox+". Display/update failed; do not enter this box again. Cloud verification will retry.":
+      "QUEUED ON PHONE: "+finalBox+". Display/update failed; do not enter this box again. Cloud verification will retry.":
       "NOT QUEUED — "+(error.message||"Storage failed")+". Keep these form details; do not re-enter blindly.","err");
   } finally {v9LocalBusy=false;v9SetButton();}
 }
