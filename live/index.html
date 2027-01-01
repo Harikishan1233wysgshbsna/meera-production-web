@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>MEERA PRODUCTION — V103.3 BULK RECOVERY</title>
 <meta name="theme-color" content="#0b5cff">
-<meta name="meera-build" content="V103.3-XY-20270101">
+<meta name="meera-build" content="V103.3-XY-20270101-DASHFAST">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Meera Production">
@@ -1969,22 +1969,36 @@ async function rc5RefreshMyDuplicateBoxes(){
   }
 }
 
-async function loadEntries(){
+let unitDashboardFlight=null;
+function loadEntries(){
+  const token=sessionToken;
+  if(!token)return Promise.resolve();
+  if(unitDashboardFlight&&unitDashboardFlight.token===token)return unitDashboardFlight.promise;
+  const flight={token:token,promise:null};
+  flight.promise=loadEntriesForToken(token).finally(()=>{if(unitDashboardFlight===flight)unitDashboardFlight=null;});
+  unitDashboardFlight=flight;return flight.promise;
+}
+async function loadEntriesForToken(token){
   const note=document.getElementById("v102DashboardNote"), body=document.getElementById("v102UserRows");
   if(note) note.textContent="Loading today's confirmed production from LIVE server…";
   if(body) body.innerHTML='<tr><td colspan="6">Loading LIVE unit data…</td></tr>';
-  rc5RefreshMyDuplicateBoxes();
+  const dup=document.getElementById("rc5MyDuplicateBoxes");
+  if(dup){dup.textContent="…";dup.title="Checking LIVE Production status";}
   try{
-    const result=await apiGet("unitTodayEntries",{token:sessionToken});
+    const result=await apiGet("unitTodayEntries",{token:token},null,90000);
+    if(sessionToken!==token)return;
     if(!result||!result.ok)throw new Error(result&&result.error?result.error:"Dashboard API returned an error");
     if(!Array.isArray(result.rows)) throw new Error("Dashboard API returned no rows array. Check the deployed Backend version.");
     if(result.dashboardVersion!=="V102.4") throw new Error("Old dashboard server version: "+String(result.dashboardVersion||"unknown")+". Deploy V102.4 backend to this URL.");
     const freshEntries=result.rows.map(normaliseEntry);
+    if(dup){const d=result.myDuplicates;if(d&&typeof d.count==="number"&&d.complete){dup.textContent=String(d.count);dup.title=d.count+" duplicate boxes today for your account"+(d.boxes&&d.boxes.length?" • "+d.boxes.join(", "):"");}else{dup.textContent="—";dup.title="Duplicate count not confirmed";}}
     entries=freshEntries.filter(entryVisible);
     if(freshEntries.length)writeJsonCache(ENTRIES_CACHE_KEY,{user:(currentUser&&currentUser.username)||"",rows:freshEntries,date:localISODate()});
     v12TodayHistory();
-    if(note)note.textContent="LIVE server connected • Today: "+localISODate()+" • Entries received: "+freshEntries.length+" • Unit-visible: "+entries.length;
+    if(note){note.textContent="LIVE server connected • Today: "+(result.date||localISODate())+" • Entries received: "+freshEntries.length+" • Unit-visible: "+entries.length;note.style.color="";note.style.fontWeight="";}
   }catch(error){
+    if(sessionToken!==token)return;
+    if(dup){dup.textContent="—";dup.title="Duplicate count unavailable; data not confirmed";}
     entries=[];renderEntryTables();
     ["sEntries","sRolls","sGross","sTare","sNet","v102TotalEntries","v102TotalNet","v102TotalRolls"].forEach(function(id){const el=document.getElementById(id);if(el)el.textContent="—";});
     const message="LIVE DASHBOARD ERROR: "+(error&&error.message||"Server unavailable")+". Data may exist in PRODUCTION DATA; zero is not confirmed.";
